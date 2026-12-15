@@ -1,12 +1,3 @@
-"""TODO 1-4: autopad, Conv, Bottleneck, C2f, SPPF.
-
-    pytest tests/test_blocks.py -k autopad      # after TODO 1 (autopad)
-    pytest tests/test_blocks.py -k Conv         # after TODO 1 (Conv)
-    pytest tests/test_blocks.py -k Bottleneck   # after TODO 2
-    pytest tests/test_blocks.py -k C2f          # after TODO 3
-    pytest tests/test_blocks.py -k SPPF         # after TODO 4
-"""
-
 from __future__ import annotations
 
 import pytest

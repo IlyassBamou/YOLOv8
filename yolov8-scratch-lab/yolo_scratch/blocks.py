@@ -68,11 +68,7 @@ class C2f(nn.Module):
 
     """
         CSP bottleneck with 2 convolutions, 'faster' variant.
-
-    c = int(c2 * e). cv1 = Conv(c1, 2c, 1); split its output on dim=1 into y0, y1 (each (N, c, H, W)).
-    m = nn.ModuleList of n Bottleneck(c, c, shortcut, k=(3, 3), e=1.0); each applied to the LATEST
-    output: y_{i+1} = m_i(y_i). cv2 = Conv((2 + n) * c, c2, 1) applied to cat([y0, y1, ..., y_{n+1}], dim=1).
-    Shapes: (N, c1, H, W) -> (N, c2, H, W).
+        Shapes: (N, c1, H, W) -> (N, c2, H, W).
 
     y0 ───────────────────────────────┐
                                   │
@@ -96,7 +92,6 @@ class C2f(nn.Module):
                                            k=(3,3), e=1.0) for _ in range(n))
         self.cv2 = Conv((2 + n)*self.c, c2, k=1)
   
-
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # y0, y1 = self.cv1(x)[:, :self.c, :, :], self.cv1(x)[:, self.c:, : ,:]
         # tocat = [y1]
@@ -117,22 +112,57 @@ class C2f(nn.Module):
 
         return self.cv2(concat_y)
 
-
-
-# --------------------------------------------------------------------------------------------- TODO 4
 class SPPF(nn.Module):
     """Spatial Pyramid Pooling - Fast.
 
-    c_h = c1 // 2. cv1 = Conv(c1, c_h, 1); m = nn.MaxPool2d(k, stride=1, padding=k // 2) reused 3x in a chain:
-    x0 = cv1(x), x1 = m(x0), x2 = m(x1), x3 = m(x2); cv2 = Conv(4 * c_h, c2, 1) on cat([x0, x1, x2, x3], dim=1).
     Shapes: (N, c1, H, W) -> (N, c2, H, W). The pool has no parameters.
+
+                 Input
+                    |
+                 Conv 1x1
+                    |
+                   x0
+                    |
+          +---------+---------+
+          |         |         |
+          |       MaxPool     |
+          |         |         |
+          |         x1        |
+          |         |         |
+          |       MaxPool     |
+          |         |         |
+          |         x2        |
+          |         |         |
+          |       MaxPool     |
+          |         |         |
+          |         x3        |
+          |                   |
+          +---------+---------+
+                    |
+              Concatenate
+                    |
+                 Conv 1x1
+                    |
+                  Output
     """
 
     def __init__(self, c1: int, c2: int, k: int = 5) -> None:
         super().__init__()
-        # TODO(learner): cv1, one MaxPool2d (stride 1, same padding), cv2
-        raise NotImplementedError
+        c_h = c1//2
+        self.cv1 = Conv(c1, c_h, k=1)
+        self.m = nn.MaxPool2d(k, stride=1, padding=k//2)
+        self.cv2 = Conv(4 * c_h, c2, 1)  # we use 1*1 convolution to 
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # TODO(learner): cv1, three chained pools, concat in order, cv2
-        raise NotImplementedError
+
+        x0 = self.cv1(x)      # effective receptive field (1*1)   -----> convolution captures relatively local information.
+        x1 = self.m(x0)       # effective receptive field (5*5)   -----> convolution captures info / larger region
+        x2 = self.m(x1)       # effective receptive field (9*9)   -----> convolution captures info / larger region
+        x3 = self.m(x2)       # effective receptive field (13*13) -----> convolution captures info / larger region 
+
+        """Because every pooling layer expands the receptive field, we obtain features representing different spatial contexts.
+         we concate these features
+        "we use a 1*1 convolution to combine the concatenated features"""
+
+        x_tilde = torch.cat([x0, x1, x2, x3], dim=1)
+        return self.cv2(x_tilde)

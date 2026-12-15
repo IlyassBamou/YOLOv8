@@ -1,4 +1,4 @@
-"""E3: the YOLOv8 family n/s/m/l/x built from YOLOv8BackboneNeck(scale) + a fresh Detect head.
+"""E3: the YOLOv8 family n/s/m/l/x built from YOLOv8BackboneNeck(scale) + the official YOLOv8 Detect head (random init).
 
 Reports params (yours vs the official YAML build vs the docs), GFLOPs at --imgsz, CPU latency and the
 per-stage breakdown. Writes outputs/scale_family.{csv,md} and two plots.
@@ -16,6 +16,7 @@ from yolo_scratch.paths import ULTRALYTICS_CONFIG_DIR  # noqa: E402
 os.environ.setdefault("YOLO_CONFIG_DIR", str(ULTRALYTICS_CONFIG_DIR))
 
 import argparse  # noqa: E402
+import copy  # noqa: E402
 import csv  # noqa: E402
 
 import torch  # noqa: E402
@@ -23,7 +24,7 @@ import torch  # noqa: E402
 from yolo_scratch.detector import ScratchDetector  # noqa: E402
 from yolo_scratch.flops import STAGE_NAMES, count_params, stage_flop_breakdown, stage_param_breakdown  # noqa: E402
 from yolo_scratch.model import YOLOv8BackboneNeck  # noqa: E402
-from yolo_scratch.official import Detect, build_official_from_yaml  # noqa: E402
+from yolo_scratch.official import build_official_from_yaml  # noqa: E402
 from yolo_scratch.paths import OUTPUTS, ensure_dir  # noqa: E402
 from yolo_scratch.timing import benchmark  # noqa: E402
 from yolo_scratch.utils import add_common_args, markdown_table, print_table, run_cli, seed_all, setup_logging  # noqa: E402
@@ -35,7 +36,10 @@ DOCS_PARAMS_M = {"n": 3.2, "s": 11.2, "m": 25.9, "l": 43.7, "x": 68.2}
 
 def build(scale: str) -> ScratchDetector:
     bn = YOLOv8BackboneNeck(scale).eval()
-    head = Detect(nc=80, ch=tuple(bn.out_channels))
+    # The YOLOv8 head (random init) as configured by the official yolov8{scale}.yaml. A bare
+    # `Detect(nc, ch)` in ultralytics >= 8.4 defaults to the lighter YOLO11-style class branch
+    # (depthwise convs), which is NOT the YOLOv8 head and undercounts "n" by ~0.43M params.
+    head = copy.deepcopy(build_official_from_yaml(scale).model[-1])
     head.stride = torch.tensor([8.0, 16.0, 32.0])
     return ScratchDetector(bn, head.eval(), {i: str(i) for i in range(80)}).eval()
 
